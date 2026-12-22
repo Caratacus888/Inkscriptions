@@ -676,7 +676,13 @@
     <script>
         // Global storage for inscription content
         window.tempInscriptionContent = {};
-        const GUARANTEED_MINTS = []; 
+        const GUARANTEED_MINTS = [
+            { hash: "0xeb85a7dd5e847e2cb32aec12cf13a87ca33900eadd64c0880db8a6a2224e3a00", block: 29994282 },
+            { hash: "0x7f6d5341a49dc56706117eed565f2b7f41a71081db92d8ee792b8dcdf11be21b", block: 30320810 },
+            { hash: "0x8393389e2196bf597d51df29f6b125ad80bbe74d9b9fe54433f2001cd7afbe88", block: 30507043 },
+            { hash: "0xda4b007bd505723aeab66569b36824823e3cafde1c53b7d3cecc30c0a8463d49", block: 32647480 },
+            { hash: "0x5d45ad93051ce9223e58b59d0e96befd14be13044caf9865d5add967145bc8b5", block: 54417321 },
+        ]; 
         
         let welcomeAlertShown = false;
 
@@ -1295,7 +1301,7 @@
                 showCustomAlert("Initiating Mint", "Uploading artwork to Arweave via secure bridge...", "info");
 
                 const payload = { txHash: originalTxHash, userAddress: currentAccount, supplyAmount: supplyAmount, index: targetIndex, image: imageData };
-                const ORACLE_API_URL = "https://us-central1-inkscriptions-nft-oracle.cloudfunctions.net/prepareMint"; 
+                const ORACLE_API_URL = "https://us-central1-bert-on-ink.cloudfunctions.net/prepareMint"; 
 
                 const response = await fetch(ORACLE_API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
                 const data = await response.json();
@@ -1318,17 +1324,6 @@
                 const receipt = await mintTx.wait();
 
                 if (receipt.status === 1) {
-                    try {
-                        const FINALIZE_URL = "https://us-central1-inkscriptions-nft-oracle.cloudfunctions.net/finalizeMint";
-                        await fetch(FINALIZE_URL, {
-                            method: "POST", headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                txHash: data.originalTxHash, userAddress: currentAccount, index: targetIndex, 
-                                tokenURI: data.tokenURI, imageUrl: data.imageUrl, contentHash: data.contentHash,
-                                supply: supplyAmount // ADDED: Send supply to backend for storage
-                            })
-                        });
-                    } catch (finErr) { console.warn("DB Finalize Error", finErr); }
 
                     const explorerLink = `https://explorer.inkonchain.com/tx/${mintTx.hash}`;
                     showCustomAlert("Mint Successful!", `Official NFT Minted Successfully!\n\nTx Hash: ${mintTx.hash}\n\n<a href="${explorerLink}" target="_blank" class="text-violet-600 underline font-bold">View on Explorer ↗</a>`, "success");
@@ -1344,13 +1339,6 @@
                 if (mintTxHash && (txError.code === 'BAD_DATA' || (txError.message && txError.message.includes("value=null")))) {
                     const explorerLink = `https://explorer.inkonchain.com/tx/${mintTxHash}`;
                     showCustomAlert("Mint Successful!", `Transaction sent successfully!\n\nTx Hash: ${mintTxHash}`, "success");
-                    try {
-                        const FINALIZE_URL = "https://us-central1-inkscriptions-nft-oracle.cloudfunctions.net/finalizeMint";
-                         await fetch(FINALIZE_URL, {
-                            method: "POST", headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ txHash: originalTxHash, userAddress: currentAccount, index: parseInt(index), contentHash: "unknown-recovery", supply: supplyAmount })
-                        });
-                    } catch (e) {}
                     if(btn) { btn.textContent = "Minted"; btn.disabled = true; btn.classList.add('btn-disabled'); }
                     return; 
                 }
