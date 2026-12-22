@@ -397,15 +397,6 @@
         <p class="text-white mt-2 text-xl tracking-wide handwritten-font" style="text-shadow: 2px 2px 0px #9333ea;">Permanent artifacts inked on chain.</p>
     </div>
 
-    <!-- FEATURED: newest minted cards -->
-    <section id="featured" class="hidden w-full max-w-4xl mb-8" aria-label="Featured Inkscriptions">
-        <div class="flex items-center justify-between mb-1 px-1">
-            <h2 class="text-xl font-bold text-white handwritten-font" style="text-shadow: 2px 2px 0px #9333ea;">Minted Artifacts</h2>
-            <a href="#gallery" class="text-sm font-bold text-white underline">See full gallery ↓</a>
-        </div>
-        <div id="featured-strip" class="featured-strip"></div>
-    </section>
-
     <!-- Replaced card class with glass-card and removed bg-white -->
     <div class="w-full max-w-xl glass-card p-6 md:p-8 rounded-xl space-y-6 mb-12">
         
@@ -522,6 +513,14 @@
             </p>
         </div>
     </div>
+
+    <!-- FEATURED: newest minted cards -->
+    <section id="featured" class="hidden w-full max-w-4xl mb-8" aria-label="Featured Inkscriptions">
+        <div class="mb-1 px-1">
+            <h2 class="text-2xl font-bold text-white handwritten-font" style="text-shadow: 2px 2px 0px #9333ea;">Minted Artifacts</h2>
+        </div>
+        <div id="featured-strip" class="featured-strip"></div>
+    </section>
 
     <div id="gallery" class="w-full max-w-4xl">
         <div class="flex flex-col md:flex-row items-center justify-between mb-4 gap-4">
@@ -1705,7 +1704,9 @@
                     img.onerror = () => { img.onerror = null; img.src = image; };
                     img.src = `https://wsrv.nl/?url=${encodeURIComponent(image)}&w=480&output=webp&q=82`;
                     const label = document.createElement('div'); label.className = 'mt-2 text-sm font-bold'; label.textContent = `#${item.index} · Supply ${Number(item.supply).toLocaleString()}`;
-                    tile.append(img, label); tile.addEventListener('click', () => focusCard(item.hash));
+                    tile.append(img, label); tile.title = 'Click to view card';
+                    // Opens the same preview as the rarity label on the gallery card
+                    tile.addEventListener('click', () => document.querySelector(`#card-${item.hash} button[title="Click to View Card"]`)?.click());
                     return tile;
                 } catch (e) { console.warn("Featured artwork unavailable", e); return null; }
             }));
@@ -1721,6 +1722,8 @@
             return true;
         }
 
+        // Share page with a picture of the inscription; it forwards visitors to this site
+        const SHARE_URL = 'https://bert-on-ink.web.app/i/';
         function inscriptionLink(hash) { return `${location.origin}${location.pathname}?tx=${hash}`; }
 
         window.copyInscriptionLink = async function(btn, hash) {
@@ -1789,7 +1792,7 @@
             }
 
             const shareText = `Inkscription ${index === '---' ? '' : '#' + index + ' '}(${badgeText}), permanently etched on Ink.`;
-            const shareHtml = isPending ? '' : `<button onclick="copyInscriptionLink(this, '${hash}')" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Copy link</button> <a href="https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(inscriptionLink(hash))}" target="_blank" rel="noopener" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Share on X</a>`;
+            const shareHtml = isPending ? '' : `<button onclick="copyInscriptionLink(this, '${hash}')" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Copy link</button> <a href="https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(SHARE_URL + hash.slice(2, 14))}" target="_blank" rel="noopener" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Share on X</a>`;
 
             const div = document.createElement('div'); div.id = `card-${hash}`; div.dataset.index = index; if (sender) div.dataset.sender = sender;
             if (isMinted) { div.dataset.tokenId = tokenId; div.dataset.supply = supply; }
