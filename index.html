@@ -445,7 +445,7 @@
                     <div class="cursor-help text-violet-600 font-bold bg-violet-100 hover:bg-violet-200 rounded-full w-4 h-4 flex items-center justify-center text-[10px] border border-violet-300 transition">?</div>
                     <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-3 bg-gray-900 text-white text-xs rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50 text-left leading-relaxed">
                         <p class="mb-2"><strong class="text-violet-400">Public:</strong> Your Inkscription and a link to your transaction will be reflected in the Gallery. You will be able to mint an Inkscription ERC-1155 NFT with a bespoke supply.</p>
-                        <p><strong class="text-violet-400">Private:</strong> Your Inkscription will not be stored in the database, displayed in the public Gallery, or be eligible to be minted as an NFT. You can still view it in its raw form by entering the tx ID in the "Find Specific Artifact" field.</p>
+                        <p><strong class="text-violet-400">Unlisted:</strong> Your Inkscription won't be shown in the Gallery and can't be minted as an NFT. It is not secret: anyone can still read it on the blockchain, or by entering its tx ID in the "Find Specific Artifact" field.</p>
                         <div class="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-gray-900"></div>
                     </div>
                 </div>
@@ -459,11 +459,12 @@
                 </div>
                 
                 <div class="flex items-center">
-                    <input id="visibility-private" type="radio" name="gallery-visibility" value="private"
+                    <input id="visibility-unlisted" type="radio" name="gallery-visibility" value="unlisted"
                            class="h-4 w-4 text-violet-600 border-gray-300 focus:ring-violet-500">
-                    <label for="visibility-private" class="ml-2 text-sm font-medium text-gray-700">Private (Do Not Show)</label>
+                    <label for="visibility-unlisted" class="ml-2 text-sm font-medium text-gray-700">Unlisted (Not in Gallery)</label>
                 </div>
             </div>
+            <p class="text-xs text-gray-600">⚠️ Everything you inscribe is public and permanent on the blockchain, even if Unlisted. Never include personal or secret information.</p>
         </div>
         
         <!-- Updated Button Style -->
@@ -1380,7 +1381,9 @@
 
         function handleDisconnect() {
             currentAccount = null; provider = null; signer = null; contract = null; pendingTxHash = null; currentChainId = null; fetchedHashes.clear(); welcomeAlertShown = false; 
-            ui.header.classList.add('hidden'); ui.balance.textContent = "---"; ui.btnText.textContent = "Connect Wallet"; ui.btn.disabled = false; ui.spinner.classList.add('hidden'); ui.btn.classList.remove('btn-primary-loading'); ui.statusBox.classList.add('hidden'); ui.grid.innerHTML = ''; ui.empty.classList.remove('hidden'); 
+            ui.header.classList.add('hidden'); ui.balance.textContent = "---"; ui.btnText.textContent = "Connect Wallet"; ui.btn.disabled = false; ui.spinner.classList.add('hidden'); ui.btn.classList.remove('btn-primary-loading'); ui.statusBox.classList.add('hidden');
+            // Keep the gallery visible; redraw it so owner-only buttons are removed
+            ui.filterCheckbox.checked = false; fetchGallery();
         }
 
         async function connectWallet() {
@@ -1440,6 +1443,17 @@
             try {
                 ui.btn.disabled = true; ui.spinner.classList.remove('hidden'); ui.btn.classList.add('btn-primary-loading'); ui.btnText.textContent = "Sign in Wallet..."; ui.statusBox.classList.add('hidden'); ui.statusBox.classList.remove('bg-green-100', 'bg-red-100'); ui.statusBox.classList.add('bg-gray-100'); pendingTxHash = null; 
 
+                const isPublic = document.querySelector('input[name="gallery-visibility"]:checked').value === 'public';
+                if (isPublic) {
+                    // Check the gallery is up before any BERT is burned
+                    let galleryUp = true; ui.btnText.textContent = "Checking gallery...";
+                    try { await fetchPublicList(); } catch (e) { galleryUp = false; }
+                    if (!galleryUp && !confirm("The gallery isn't responding right now, so your Inkscription may not appear there straight away.\n\nIt will still be permanent on-chain. Burn " + MINT_FEE_AMOUNT + " BERT and continue?")) {
+                        ui.btn.disabled = false; ui.spinner.classList.add('hidden'); ui.btn.classList.remove('btn-primary-loading'); ui.btnText.textContent = `ETCH INKSCRIPTION (BURN ${MINT_FEE_AMOUNT} BERT)`; return;
+                    }
+                    ui.btnText.textContent = "Sign in Wallet...";
+                }
+
                 const amount = window.ethers.parseUnits(MINT_FEE_AMOUNT.toString(), 18);
                 const json = JSON.stringify({ text: text });
                 const calldata = contract.interface.encodeFunctionData("transfer", [BURN_ADDRESS, amount]);
@@ -1487,9 +1501,13 @@
                 ui.statusBox.classList.remove('bg-gray-100'); ui.statusBox.classList.add('bg-green-100');
                 ui.statusMsg.innerHTML = `✅ <strong>Transaction Confirmed!</strong><br><a href="https://explorer.inkonchain.com/tx/${tx.hash}" target="_blank" class="underline text-green-800 break-all">View TX: ${tx.hash}</a>`;
 
-                const visibility = document.querySelector('input[name="gallery-visibility"]:checked').value;
-                if (visibility === 'public') {
-                    try { await fetch(COLLECTOR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hash: tx.hash, block: receipt.blockNumber || 0, timestamp: Date.now() }) }); } catch (e) {}
+                if (isPublic) {
+                    const item = { hash: tx.hash, block: receipt.blockNumber || 0, timestamp: Date.now() };
+                    ui.btnText.textContent = "Adding to gallery...";
+                    // Remember it first, so closing the page mid-save doesn't lose it
+                    setPendingSaves([...getPendingSaves().filter(x => x.hash !== item.hash), item]);
+                    if (await saveToGallery(item)) setPendingSaves(getPendingSaves().filter(x => x.hash !== item.hash));
+                    else showCustomAlert("Not in the Gallery Yet", `Your Inkscription is safe and permanent on-chain, but the gallery couldn't save it.\n\nDon't inscribe it again. This site will retry when you next open it in this browser. Keep your transaction ID in case you need it:\n\n<span class="break-all font-mono text-xs">${tx.hash}</span>`, "warning");
                 }
                 
                 // Wait a moment for indexers to catch up before refreshing gallery
@@ -1521,7 +1539,44 @@
         });
 
         async function fetchGuaranteedMintsFromAPI() {
-            try { const response = await fetch(COLLECTOR_URL); return await response.json(); } catch (error) { return GUARANTEED_MINTS; }
+            try { return await fetchPublicList(); } catch (error) { console.warn("Gallery service unavailable, using backup list", error); return [...GUARANTEED_MINTS]; }
+        }
+
+        // --- GALLERY SAVING ---
+        const PENDING_KEY = 'inkscriptions-unsaved';
+
+        async function fetchPublicList() {
+            const response = await fetch(COLLECTOR_URL, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+            if (!response.ok) throw new Error(`Gallery service returned ${response.status}`);
+            const list = await response.json();
+            if (!Array.isArray(list)) throw new Error("Unexpected gallery response");
+            return list;
+        }
+
+        function getPendingSaves() { try { return JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) { return []; } }
+        function setPendingSaves(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch (e) {} }
+
+        // Adds an inscription to the public gallery, retrying if needed. Returns true once it is saved.
+        async function saveToGallery(item, waits = [0, 2000, 4000, 8000]) {
+            for (const wait of waits) {
+                if (wait) await new Promise(r => setTimeout(r, wait));
+                try {
+                    const res = await fetch(COLLECTOR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item), signal: AbortSignal.timeout(15000) });
+                    if (res.ok) return true;
+                } catch (e) { console.warn("Gallery save failed", e); }
+                // The save may have worked even if the reply was lost
+                try { if ((await fetchPublicList()).some(x => x.hash === item.hash)) return true; } catch (e) {}
+            }
+            return false;
+        }
+
+        // Anything that could not be saved last time is retried on the next visit
+        async function retryPendingSaves() {
+            let saved = false;
+            for (const item of getPendingSaves()) {
+                if (await saveToGallery(item, [0])) { saved = true; setPendingSaves(getPendingSaves().filter(x => x.hash !== item.hash)); }
+            }
+            if (saved) await fetchGallery();
         }
 
         async function fetchGallery() {
@@ -1549,7 +1604,10 @@
                 await Promise.all(renderPromises);
                 
                 Array.from(ui.grid.children).sort((a, b) => (parseInt(b.dataset.index) || 0) - (parseInt(a.dataset.index) || 0)).forEach(child => ui.grid.appendChild(child));
-                if (ui.grid.children.length === 0) ui.empty.classList.remove('hidden'); else ui.empty.classList.add('hidden');
+                if (ui.grid.children.length === 0) {
+                    ui.empty.textContent = uniqueItems.length ? "The gallery couldn't load right now. Inkscriptions are safe on-chain. Please try Refresh." : "No inscriptions found.";
+                    ui.empty.classList.remove('hidden');
+                } else ui.empty.classList.add('hidden');
 
             } catch (e) { ui.totalBurn.textContent = `0 BERT 🔥`; } finally { ui.loader.classList.add('hidden'); }
         }
@@ -1726,7 +1784,7 @@
             } catch(e) {}
 
             if (!isPublic) {
-                ui.grid.innerHTML = `<div class="bg-gray-800 p-4 rounded-lg shadow border border-gray-600 flex flex-col col-span-1 md:col-span-2"><div class="flex justify-between items-center mb-3 border-b border-gray-700 pb-2"><h3 class="text-red-400 font-bold flex items-center gap-2 text-sm uppercase tracking-wider">🔒 Private Inkscription</h3><span class="text-xs text-gray-500">Raw Data View Only</span></div><div class="bg-black text-gray-300 p-4 rounded text-xs overflow-auto ascii-art mb-3 shadow-inner" style="max-height: 300px; min-height: 100px;">${safeArt || "<span class='text-gray-600'>[No readable text data found]</span>"}</div><div class="flex gap-2 mt-2"><button onclick="viewFullInscription('${hash}')" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-2 px-2 rounded transition border border-gray-600">View Raw Fullscreen</button><a href="https://explorer.inkonchain.com/tx/${hash}" target="_blank" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-2 px-2 rounded transition border border-gray-600 text-center flex items-center justify-center">View TX ID ↗</a></div></div>`;
+                ui.grid.innerHTML = `<div class="bg-gray-800 p-4 rounded-lg shadow border border-gray-600 flex flex-col col-span-1 md:col-span-2"><div class="flex justify-between items-center mb-3 border-b border-gray-700 pb-2"><h3 class="text-red-400 font-bold flex items-center gap-2 text-sm uppercase tracking-wider">👁️ Unlisted Inkscription</h3><span class="text-xs text-gray-500">Raw Data View Only</span></div><div class="bg-black text-gray-300 p-4 rounded text-xs overflow-auto ascii-art mb-3 shadow-inner" style="max-height: 300px; min-height: 100px;">${safeArt || "<span class='text-gray-600'>[No readable text data found]</span>"}</div><div class="flex gap-2 mt-2"><button onclick="viewFullInscription('${hash}')" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-2 px-2 rounded transition border border-gray-600">View Raw Fullscreen</button><a href="https://explorer.inkonchain.com/tx/${hash}" target="_blank" class="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-2 px-2 rounded transition border border-gray-600 text-center flex items-center justify-center">View TX ID ↗</a></div></div>`;
                 ui.empty.classList.add('hidden'); ui.manualBtn.textContent = "Look Up"; return; 
             }
             ui.manualBtn.textContent = "Searching...";
@@ -1735,7 +1793,7 @@
             ui.manualBtn.textContent = "Look Up"; 
         });
 
-        (async function init() { await fetchGallery(); if (window.ethereum) { try { const acc = await window.ethereum.request({ method: 'eth_accounts' }); if (acc && acc.length > 0) await rebuildConnection(acc[0]); } catch (err) {} } })();
+        (async function init() { await fetchGallery(); retryPendingSaves(); if (window.ethereum) { try { const acc = await window.ethereum.request({ method: 'eth_accounts' }); if (acc && acc.length > 0) await rebuildConnection(acc[0]); } catch (err) {} } })();
     </script>
 </body>
 </html>
