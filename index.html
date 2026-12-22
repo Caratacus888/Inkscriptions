@@ -341,9 +341,11 @@
         .featured-strip { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding: 8px 4px 12px; }
         .featured-card { flex: 0 0 150px; scroll-snap-align: start; border-radius: 10px; color: #fff; text-align: center; transition: transform 0.2s ease; }
         .featured-card:hover { transform: translateY(-4px); }
-        .featured-card:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+        .featured-card button:focus-visible, .opensea-link:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
         .featured-card img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; background: #1a1a1a; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); }
         @media (min-width: 768px) { .featured-strip { justify-content: safe center; } .featured-card { flex-basis: 190px; } }
+        .opensea-link { display: inline-block; margin-top: 8px; padding: 5px 14px; border-radius: 999px; background: #7c3aed; border: 1px solid rgba(255, 255, 255, 0.35); font-size: 12px; font-weight: 700; }
+        .opensea-link:hover { background: #6d28d9; }
         .card-highlight { outline: 4px solid #facc15; outline-offset: 4px; }
 
         /* FAQ STYLES */
@@ -597,6 +599,7 @@
                 <div id="preview-spinner" class="spinner h-8 w-8 border-4 border-violet-500 rounded-full absolute" style="top: 50%; left: 50%; transform: translate(-50%, -50%);"></div>
             </div>
             <p class="text-xs text-gray-500 mb-2 mt-2">Use <strong>Mouse Wheel</strong> to zoom, <strong>Click & Drag</strong> to pan.</p>
+            <a id="card-preview-opensea" target="_blank" rel="noopener" class="hidden inline-block mr-2 bg-violet-600 hover:bg-violet-700 text-white font-bold py-2 px-6 rounded transition">View on OpenSea ↗</a>
             <button onclick="document.getElementById('card-preview-modal').style.display='none'" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-6 rounded transition">Close</button>
         </div>
     </div>
@@ -823,7 +826,7 @@
 
             if (mode === 'modal') {
                 const modal = document.getElementById('card-preview-modal'); const img = document.getElementById('card-preview-img'); const spinner = document.getElementById('preview-spinner');
-                resetZoom(); modal.style.display = 'flex'; img.style.opacity = '0.3'; spinner.style.display = 'block';
+                resetZoom(); window.updatePreviewOpenSea?.(hash); modal.style.display = 'flex'; img.style.opacity = '0.3'; spinner.style.display = 'block';
             }
 
             try { await document.fonts.load("160px 'Bungee'"); await document.fonts.load("100px 'Permanent Marker'"); } catch (e) { console.warn("Fonts loading...", e); }
@@ -1698,7 +1701,8 @@
             const tiles = await Promise.all(minted.map(async item => {
                 try {
                     const image = await loadArtwork(item.tokenId);
-                    const tile = document.createElement('button'); tile.type = 'button'; tile.className = 'featured-card';
+                    const card = document.createElement('div'); card.className = 'featured-card';
+                    const tile = document.createElement('button'); tile.type = 'button'; tile.className = 'block w-full';
                     const img = document.createElement('img'); img.alt = `Inkscription #${item.index} trading card`; img.width = 480; img.height = 720;
                     // Small copy for speed; falls back to the original artwork
                     img.onerror = () => { img.onerror = null; img.src = image; };
@@ -1707,12 +1711,22 @@
                     tile.append(img, label); tile.title = 'Click to view card';
                     // Opens the same preview as the rarity label on the gallery card
                     tile.addEventListener('click', () => openCardPreview(item.hash));
-                    return tile;
+                    const sea = document.createElement('a'); sea.href = openSeaUrl(item.tokenId); sea.target = '_blank'; sea.rel = 'noopener'; sea.textContent = 'OpenSea ↗';
+                    sea.className = 'opensea-link'; sea.setAttribute('aria-label', `View Inkscription #${item.index} on OpenSea`);
+                    card.append(tile, sea); return card;
                 } catch (e) { console.warn("Featured artwork unavailable", e); return null; }
             }));
             const ready = tiles.filter(Boolean); if (!ready.length) return;
             $('featured-strip').replaceChildren(...ready); $('featured').classList.remove('hidden');
         }
+
+        function openSeaUrl(tokenId) { return `https://opensea.io/item/ink/${NFT_CONTRACT_ADDRESS.toLowerCase()}/${tokenId}`; }
+
+        // Used by the card preview: only minted inscriptions have an OpenSea page
+        window.updatePreviewOpenSea = function(hash) {
+            const link = $('card-preview-opensea'); const tokenId = document.getElementById(`card-${hash}`)?.dataset.tokenId;
+            link.classList.toggle('hidden', !tokenId); if (tokenId) link.href = openSeaUrl(tokenId); else link.removeAttribute('href');
+        };
 
         function openCardPreview(hash) { document.querySelector(`#card-${hash} button[title="Click to View Card"]`)?.click(); }
 
