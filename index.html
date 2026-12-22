@@ -1632,7 +1632,7 @@
                 await Promise.all(renderPromises);
                 
                 Array.from(ui.grid.children).sort((a, b) => (parseInt(b.dataset.index) || 0) - (parseInt(a.dataset.index) || 0)).forEach(child => ui.grid.appendChild(child));
-                renderFeatured();
+                featuredReady = renderFeatured();
                 if (ui.grid.children.length === 0) {
                     ui.empty.textContent = uniqueItems.length ? "The gallery couldn't load right now. Inkscriptions are safe on-chain. Please try Refresh." : "No inscriptions found.";
                     ui.empty.classList.remove('hidden');
@@ -1679,7 +1679,7 @@
         }
 
         // --- FEATURED CARDS & SHARING ---
-        const MAX_FEATURED = 4; const featuredCache = new Map();
+        let featuredReady = null; const MAX_FEATURED = 4; const featuredCache = new Map();
 
         async function loadArtwork(tokenId) {
             if (!featuredCache.has(tokenId)) {
@@ -1706,7 +1706,7 @@
                     const label = document.createElement('div'); label.className = 'mt-2 text-sm font-bold'; label.textContent = `#${item.index} · Supply ${Number(item.supply).toLocaleString()}`;
                     tile.append(img, label); tile.title = 'Click to view card';
                     // Opens the same preview as the rarity label on the gallery card
-                    tile.addEventListener('click', () => document.querySelector(`#card-${item.hash} button[title="Click to View Card"]`)?.click());
+                    tile.addEventListener('click', () => openCardPreview(item.hash));
                     return tile;
                 } catch (e) { console.warn("Featured artwork unavailable", e); return null; }
             }));
@@ -1714,17 +1714,19 @@
             $('featured-strip').replaceChildren(...ready); $('featured').classList.remove('hidden');
         }
 
+        function openCardPreview(hash) { document.querySelector(`#card-${hash} button[title="Click to View Card"]`)?.click(); }
+
         function focusCard(hash) {
             const card = document.getElementById(`card-${hash}`); if (!card) return false;
             card.classList.remove('hidden');
-            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            card.classList.add('card-highlight'); setTimeout(() => card.classList.remove('card-highlight'), 4000);
+            card.scrollIntoView({ block: 'center' });
+            card.classList.add('card-highlight'); setTimeout(() => card.classList.remove('card-highlight'), 15000);
             return true;
         }
 
         // Share page with a picture of the inscription; it forwards visitors to this site
         const SHARE_URL = 'https://bert-on-ink.web.app/i/';
-        function inscriptionLink(hash) { return `${location.origin}${location.pathname}?tx=${hash}`; }
+        function inscriptionLink(hash) { return SHARE_URL + hash.slice(2, 14); }
 
         window.copyInscriptionLink = async function(btn, hash) {
             try { await navigator.clipboard.writeText(inscriptionLink(hash)); btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = 'Copy link'; }, 2000); }
@@ -1735,7 +1737,12 @@
         async function openSharedLink() {
             const hash = (new URLSearchParams(location.search).get('tx') || '').toLowerCase();
             if (!/^0x[0-9a-f]{64}$/.test(hash)) return;
-            if (focusCard(hash)) return;
+            if (document.getElementById(`card-${hash}`)) {
+                openCardPreview(hash); // show the shared inscription straight away
+                // Wait for the row above the gallery, so it can't push the card out of view
+                await Promise.race([featuredReady, new Promise(r => setTimeout(r, 8000))]);
+                focusCard(hash); return;
+            }
             ui.manualInput.value = hash; ui.manualBtn.click(); $('gallery').scrollIntoView({ behavior: 'smooth' });
         }
 
@@ -1792,7 +1799,7 @@
             }
 
             const shareText = `Inkscription ${index === '---' ? '' : '#' + index + ' '}(${badgeText}), permanently etched on Ink.`;
-            const shareHtml = isPending ? '' : `<button onclick="copyInscriptionLink(this, '${hash}')" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Copy link</button> <a href="https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(SHARE_URL + hash.slice(2, 14))}" target="_blank" rel="noopener" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Share on X</a>`;
+            const shareHtml = isPending ? '' : `<button onclick="copyInscriptionLink(this, '${hash}')" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Copy link</button> <a href="https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(inscriptionLink(hash))}" target="_blank" rel="noopener" class="text-violet-600 hover:text-violet-800 hover:underline font-bold transition">Share on X</a>`;
 
             const div = document.createElement('div'); div.id = `card-${hash}`; div.dataset.index = index; if (sender) div.dataset.sender = sender;
             if (isMinted) { div.dataset.tokenId = tokenId; div.dataset.supply = supply; }
