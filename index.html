@@ -1291,7 +1291,7 @@
         const COLLECTOR_URL = 'https://loginscription-ozhxovytsq-uc.a.run.app'; let fetchedHashes = new Set(); 
 
         // The network is always Ink, so there is no need to look it up each time
-        const newReadProvider = () => new window.ethers.JsonRpcProvider(INK_RPC_URL, INK_CHAIN_ID, { staticNetwork: true });
+        const newReadProvider = () => { const ink = window.ethers.Network.from(INK_CHAIN_ID); return new window.ethers.JsonRpcProvider(INK_RPC_URL, ink, { staticNetwork: ink }); };
 
         const $ = (id) => document.getElementById(id);
         const ui = {
